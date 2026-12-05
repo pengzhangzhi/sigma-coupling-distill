@@ -1,0 +1,7 @@
+# Pinned to the versions our numbers were produced with: at T=1 a different torch/transformers changes sampled
+# trajectories (tiny numeric differences), so per-prompt results only reproduce exactly with these.
+torch==2.9.1
+transformers==4.57.3  # must stay < 5 (Sigma's remote code breaks on 5.x)
+huggingface_hub==0.36.0
+numpy
+wandb  # optional: train.py --wandb <project>

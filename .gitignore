@@ -1,0 +1,7 @@
+__pycache__/
+*.pt
+runs/
+results/
+wandb/
+data/*
+!data/wildchat_writing_heldout.jsonl
