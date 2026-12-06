@@ -1,0 +1,22 @@
+{
+ "16": {
+  "sampled_token_in_topk": 0.42631479379493,
+  "target_pmass": 0.4264449011950253,
+  "draft_qmass": 0.7403376502066997
+ },
+ "64": {
+  "sampled_token_in_topk": 0.5466680855088915,
+  "target_pmass": 0.5475496078051719,
+  "draft_qmass": 0.8273513597653663
+ },
+ "256": {
+  "sampled_token_in_topk": 0.6672933219825955,
+  "target_pmass": 0.6689974522437284,
+  "draft_qmass": 0.8952738545042883
+ },
+ "1024": {
+  "sampled_token_in_topk": 0.7810489973514945,
+  "target_pmass": 0.781104815804593,
+  "draft_qmass": 0.9441942539893449
+ }
+}
