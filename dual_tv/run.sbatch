@@ -9,7 +9,7 @@ cd /work/zp70/sigma-coupling-distill
 RUN=${RUN:-cd5-dual-l1}; R=$SCD_RUNS/$RUN; BASE=/work/zp70/scd_release/cd5_tv_60k.pt; OUTD=/work/zp70/sigma_cd/results/dual
 L=/work/zp70/sigma_cd/logs; mkdir -p $OUTD
 nvidia-smi -L
-CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node 2 dual_tv/train_dual.py --run $RUN --lambda_ar 1 \
+CUDA_VISIBLE_DEVICES=0,1 $PY -m torch.distributed.run --standalone --nproc_per_node 2 dual_tv/train_dual.py --run $RUN --lambda_ar 1 \
   --steps 60000 > $L/dual-train-$SLURM_JOB_ID.log 2>&1 &
 TP=$!
 for s in 10000 20000 30000 40000 50000 60000; do

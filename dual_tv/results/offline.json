@@ -1,0 +1,42 @@
+{
+ "/work/zp70/scd_release/cd5_tv_60k.pt": {
+  "step": 60000,
+  "layers": [
+   0,
+   6,
+   12,
+   19,
+   25
+  ],
+  "teacher/expected_al": 9.911343574523926,
+  "teacher/n_blocks": 31856,
+  "teacher/tv_target": 0.6287565231323242,
+  "teacher/tv_teacher": 0.0,
+  "teacher/top1_agree_teacher": 1.0,
+  "student/expected_al": 5.289723873138428,
+  "student/n_blocks": 31856,
+  "student/tv_target": 0.7616415023803711,
+  "student/tv_teacher": 0.5690539479255676,
+  "student/top1_agree_teacher": 0.3702913224697113
+ },
+ "/work/zp70/sigma_cd/runs/cd5-dual-l1/step-60000.pt": {
+  "step": 60000,
+  "layers": [
+   0,
+   6,
+   12,
+   19,
+   25
+  ],
+  "teacher/expected_al": 9.911343574523926,
+  "teacher/n_blocks": 31856,
+  "teacher/tv_target": 0.6287565231323242,
+  "teacher/tv_teacher": 0.0,
+  "teacher/top1_agree_teacher": 1.0,
+  "student/expected_al": 5.241062164306641,
+  "student/n_blocks": 31856,
+  "student/tv_target": 0.7569177746772766,
+  "student/tv_teacher": 0.5800831317901611,
+  "student/top1_agree_teacher": 0.3615066707134247
+ }
+}

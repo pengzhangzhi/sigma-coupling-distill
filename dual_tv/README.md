@@ -18,4 +18,14 @@ python scripts/eval_speed.py --name dual --seeds 3 cd5_tv=data/cd5_tv_60k.pt dua
 
 `--lambda_ar 0` reproduces `scripts/train.py` (step-10/20/30 losses equal to ~1e-4, the run-to-run bf16 noise).
 
-Results: in progress.
+## Results (60k steps, fresh init, H200, 100 prompts x 3 paired seeds, T=1)
+
+| Drafter | Real AL (incl. bonus) | Drafted/round [95% CI] | Draft ms | Speedup |
+|---|---:|---:|---:|---:|
+| Sigma self-spec | 4.48 | 3.49 [3.22, 3.80] | 14.8 | 1.48x |
+| cd5 TV-only | 3.27 | 2.27 [2.12, 2.45] | 3.8 | 1.43x |
+| cd5 dual (lambda_AR=1) | 3.29 | 2.30 [2.16, 2.47] | 3.8 | 1.44x |
+
+dual - TV-only = +0.03 [-0.15, +0.21] drafted/round: no measurable effect. Lossless (first-token chi2 28.3, AR control 34.5).
+Gradient cosine between the two terms falls 0.75 -> 0.62 over training; the 1-seed curve led by ~0.15 AL until 40k, then converged.
+Files: `results/` (speed_final3_summary.json, offline.json, curve).

@@ -1,0 +1,18 @@
+{
+ "gpu": "NVIDIA H200",
+ "seeds": 1,
+ "ar_tok_per_s": null,
+ "summary": {
+  "dual": {
+   "tokens_per_round": 3.178260564804077,
+   "drafted_per_round": 2.184328556060791,
+   "drafted_ci": [
+    1.9565362930297852,
+    2.4624252319335938
+   ],
+   "tok_per_s": 96.01846313476562,
+   "ms_draft_per_round": 3.7609241008758545,
+   "ms_per_round": 33.100515604019165
+  }
+ }
+}
