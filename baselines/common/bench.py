@@ -108,7 +108,8 @@ from baselines.common.refs import build_ref  # noqa: E402
 
 torch.backends.cuda.enable_cudnn_sdp(False)
 tok, model = load_sigma()
-prompts = eval_prompts(tok, 100)
+lo, hi = map(int, a.prompts.split(":"))
+prompts = eval_prompts(tok, max(100, hi))  # 0:100 = test; 100:130 = validation (tuning / checkpoint choice)
 
 
 def build(spec):
@@ -131,7 +132,6 @@ for dr, loop in methods.values():  # warm-up
     loop(model, prompts[0], dr, max_new=64, gen=gen(0))
 ar_sample(model, prompts[0], max_new=64, gen=gen(0))
 
-lo, hi = map(int, a.prompts.split(":"))
 seeds = [int(s) for s in a.seeds.split(",")]
 path = os.path.join(D, f"shard_{lo}-{hi}_s{'-'.join(map(str, seeds))}.jsonl")
 done = set()
