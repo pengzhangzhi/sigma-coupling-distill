@@ -1,0 +1,16 @@
+{
+  "method": "eagle3",
+  "trainable_params": 182464768,
+  "trainable_params_note": "fc 5H->H 47.2M + 1 decoder layer (2H-input attention 50.3M, MLP 84.9M, norms) + final norm",
+  "total_drafter_params": 987752192,
+  "total_drafter_params_note": "trainable + Sigma's frozen embed_tokens (402.7M) and ar_head (402.7M), shared with the verifier; the 5 Sigma feature layers are part of the verifier pass",
+  "flops_per_train_step": 131302525501440,
+  "flops_note": "torch.utils.flop_counter.FlopCounterMode over one full step (frozen Sigma clean pass + target logits + 7-step TTT fwd+bwd of the draft incl. the full-vocab head) on one batch of 8 rows padded to T=800 with 3692 reply targets (mean batch: ~3100 reply targets/step, so the average is ~15% lower)",
+  "reply_targets_per_step_mean": 3100,
+  "supervised_ttt_targets_per_step": "~7x reply targets minus tails (25844 on the FLOP batch)",
+  "rows_per_step": 8,
+  "step_time_s": 1.10,
+  "step_time_note": "median over the 1000-step dev run, 1x A100-80GB SXM4 (DGX), bf16",
+  "n_gpus": 1,
+  "steps": 60000
+}
