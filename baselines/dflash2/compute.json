@@ -1,0 +1,24 @@
+{
+ "method": "dflash2",
+ "params_trainable": 720794880,
+ "params_backbone_incl_fc_conv": 652899584,
+ "params_conv": 23715840,
+ "params_candidate_selector": 67895296,
+ "params_frozen_shared_with_sigma": 805306368,
+ "params_total_drafter_incl_frozen_embed_and_ar_head": 1526101248,
+ "flops_per_step": 62073465817770.664,
+ "flops_per_step_samples": [
+  65975397433344,
+  65222056630272,
+  55022943389696
+ ],
+ "tokens_per_step_samples": [
+  3579,
+  4275,
+  3821
+ ],
+ "global_batch": "8 rows x 16 blocks x (anchor + 32 slots)",
+ "step_time_s": 0.568,
+ "n_gpus": 1,
+ "gpu": "NVIDIA A100-SXM4-80GB"
+}
