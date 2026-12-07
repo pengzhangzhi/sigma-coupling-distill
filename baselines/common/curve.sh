@@ -2,6 +2,7 @@
 # Learning curves: real-loop AL (shared loop, 1 seed, 100 test prompts, no AR) for every step-<10k multiple>.pt of each
 # run, as checkpoints appear; exits when every run has its final checkpoint evaluated.
 #   CURVE="dflash=baselines.dspark.drafter:bl-dflash-60k dspark=baselines.dspark.drafter:bl-dspark-60k ..." bash curve.sh
+source /work/zp70/sigma_cd/env.sh  # defines $PY (not exported by the job wrapper)
 FINAL=${FINAL:-1000000}
 while true; do
   left=0
