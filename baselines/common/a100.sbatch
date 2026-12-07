@@ -1,6 +1,8 @@
 #!/bin/bash
 # Generic A100 job for the baselines: sbatch --gres=gpu:nvidia_a100-sxm4-80gb:N -J NAME --export=ALL,CMD='...' a100.sbatch
 # Runs CMD from the repo root with the pinned env. Override -t / --gres on the sbatch line.
+# NOTE: --export splits on commas, so a CMD containing commas (e.g. --seeds 0,1) gets truncated: put such commands in a
+# script file and pass CMD="source file.sh".
 #SBATCH -p cellbio-dgx-low -A chatterjee --gres=gpu:nvidia_a100-sxm4-80gb:1 -c 8 --mem=120G -t 24:00:00
 #SBATCH -o /work/zp70/sigma_cd/logs/baselines/%x-%j.log
 source /work/zp70/sigma_cd/env.sh
