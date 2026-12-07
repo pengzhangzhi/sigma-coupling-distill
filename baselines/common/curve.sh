@@ -2,12 +2,12 @@
 # Learning curves: real-loop AL (shared loop, 1 seed, 100 test prompts, no AR) for every step-<10k multiple>.pt of each
 # run, as checkpoints appear; exits when every run has its final checkpoint evaluated.
 #   CURVE="dflash=baselines.dspark.drafter:bl-dflash-60k dspark=baselines.dspark.drafter:bl-dspark-60k ..." bash curve.sh
-FINAL=${FINAL:-60000}
+FINAL=${FINAL:-1000000}
 while true; do
   left=0
   for item in $CURVE; do
     name=${item%%=*}; rest=${item#*=}; mod=${rest%%:*}; run=${rest#*:}
-    for s in 10000 20000 30000 40000 50000 60000; do
+    for s in ${STEPS:-10000 20000 30000 40000 50000 60000}; do
       [ $s -gt $FINAL ] && continue
       out=$SCD_RESULTS/baselines/curve_${name}_$s/summary.json
       [ -f $out ] && continue

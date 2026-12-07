@@ -1,0 +1,42 @@
+{
+ "method": "flashmap",
+ "note": "FLOPs per optimizer step of the full global batch (8 rows x 16 blocks x 32 slots), fwd+bwd incl. the frozen Sigma forward, measured with torch.utils.flop_counter.FlopCounterMode on 1 GPU. Stage-2 compute is reported separately and is ON TOP of stage 1. Measured step times: 1 GPU (A100, full batch) and 2 GPUs (H200, 4 rows each). A100 2-GPU times are projections (1-GPU A100 time / 2 + all-reduce).",
+ "teacher_stage1": {
+  "trainable_params": 483196416,
+  "total_params_incl_borrowed_E_and_ar_head": 1288502784,
+  "flops_per_step": 68816986718208,
+  "flops_sigma_fwd": 40055201349632,
+  "flops_drafter_fwd_bwd": 28761785368576,
+  "steps": 60000,
+  "n_gpus": 2,
+  "step_time_s_1gpu_full_batch": 0.609,
+  "total_flops": 4129019203092480000,
+  "step_time_s_2gpu_h200": 0.14,
+  "wall_time_h_2gpu_h200": 2.49,
+  "gpu": "H200 (h200-hp; A100s were preempted)",
+  "step_time_s_2gpu_a100_projected": 0.3,
+  "wall_time_h_2gpu_a100_projected": 5.0
+ },
+ "student_stage2": {
+  "trainable_params": 483331072,
+  "total_params_incl_borrowed_E_and_ar_head": 1288637440,
+  "frozen_teacher_params_used_in_training": 483196416,
+  "flops_per_step": 107434648289280,
+  "flops_sigma_fwd": 40055201349632,
+  "flops_drafter_fwd_bwd": 67379446939648,
+  "steps": 36000,
+  "n_gpus": 2,
+  "step_time_s_1gpu_full_batch": 0.912,
+  "total_flops": 3867647338414080000,
+  "step_time_s_2gpu_h200": 0.21,
+  "wall_time_h_2gpu_h200_projected": 2.1,
+  "gpu": "H200",
+  "step_time_s_2gpu_a100_projected": 0.47,
+  "wall_time_h_2gpu_a100_projected": 4.7
+ },
+ "drafter_at_inference": {
+  "params": 483331072,
+  "plus_borrowed_frozen_target_E_and_ar_head": 805306368
+ },
+ "total_flops_both_stages": 7996666541506560000
+}

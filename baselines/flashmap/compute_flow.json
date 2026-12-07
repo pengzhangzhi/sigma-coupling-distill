@@ -1,0 +1,14 @@
+{
+ "stage": "flow",
+ "flops_per_step": 68816986718208,
+ "flops_sigma_fwd": 40055201349632,
+ "flops_drafter_fwd_bwd": 28761785368576,
+ "rows_per_step": 8,
+ "blocks_per_step": 128,
+ "trainable_params": 483196416,
+ "frozen_params_in_module": 0,
+ "frozen_teacher_params": 0,
+ "borrowed_target_params": 805306368,
+ "step_time_s_1gpu_full_batch": 0.6090885798136393,
+ "max_mem_gb_1gpu_full_batch": 28.090861320495605
+}
