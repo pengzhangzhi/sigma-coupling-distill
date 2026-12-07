@@ -1,0 +1,13 @@
+{
+ "method": "cd5",
+ "trainable_params": 581993472,
+ "flops_per_step": 89052583680682.67,
+ "flops_per_step_samples": [
+  92865314963456,
+  92129027165184,
+  82163408913408
+ ],
+ "steps": 60000,
+ "train_gpu_hours": 5.2,
+ "train_gpu": "H200 (0.29 s/step, 1 GPU)"
+}
