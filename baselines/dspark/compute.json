@@ -1,0 +1,28 @@
+{
+ "dspark": {
+  "trainable_params": 696295937,
+  "frozen_params_sigma_embed_and_ar_head": 805306368,
+  "total_drafter_params": 1501602305,
+  "flops_per_step": 70058804742912,
+  "flops_per_step_sigma_forward": 41073736353152,
+  "flops_per_step_drafter_fwd_bwd": 28985068389760,
+  "flops_measured_on": "first 8 batches of the training stream (8 rows x 16 blocks x 32 slots, padded T mean 801)",
+  "step_time_s": 0.5027,
+  "step_time_source": "median of bl-dspark-dev1k train.jsonl (A100-80GB, 1 GPU)",
+  "n_gpus": 1,
+  "note": "trainable = 5 Qwen3-style layers + fc + norms (+ DSpark: Markov W1/W2 rank 256 + confidence head); frozen = Sigma's embed_tokens and ar_head, shared with the verifier (not stored in the checkpoint)"
+ },
+ "dflash": {
+  "trainable_params": 629183744,
+  "frozen_params_sigma_embed_and_ar_head": 805306368,
+  "total_drafter_params": 1434490112,
+  "flops_per_step": 69234089233152,
+  "flops_per_step_sigma_forward": 41073736353152,
+  "flops_per_step_drafter_fwd_bwd": 28160352880000,
+  "flops_measured_on": "first 8 batches of the training stream (8 rows x 16 blocks x 32 slots, padded T mean 801)",
+  "step_time_s": 0.4747,
+  "step_time_source": "median of bl-dflash-dev1k train.jsonl (A100-80GB, 1 GPU)",
+  "n_gpus": 1,
+  "note": "trainable = 5 Qwen3-style layers + fc + norms (+ DSpark: Markov W1/W2 rank 256 + confidence head); frozen = Sigma's embed_tokens and ar_head, shared with the verifier (not stored in the checkpoint)"
+ }
+}
