@@ -109,7 +109,10 @@ from baselines.common.refs import build_ref  # noqa: E402
 torch.backends.cuda.enable_cudnn_sdp(False)
 tok, model = load_sigma()
 lo, hi = map(int, a.prompts.split(":"))
-prompts = eval_prompts(tok, max(100, hi))  # 0:100 = test; 100:130 = validation (tuning / checkpoint choice)
+prompts = eval_prompts(tok, 100)  # 0:100 = test
+if hi > 100:  # 100.. = validation prompts (tuning / checkpoint choice only; common/valprompts.py)
+    from baselines.common.valprompts import val_prompts
+    prompts += val_prompts(tok, hi - 100)
 
 
 def build(spec):
