@@ -47,12 +47,12 @@ Every port has a `DIFFERENCES.md` listing each deviation from the official code 
 
 ## Results (`common/report.py` -> `results/`)
 
-Shared loop (Sigma's loop, bonus encoded separately) unless noted; 300 (prompt, seed) pairs; GPU ['NVIDIA A100-SXM4-80GB']; AR 39.2 tok/s.
+Shared loop (Sigma's loop, bonus encoded separately) unless noted; 300 (prompt, seed) pairs; GPU ['NVIDIA A100-SXM4-80GB']; AR 39.2 tok/s (EAGLE-3 job: 39.6).
 
 | Method | Trainable params | Train GPU-h | Real AL ↑ (mean ± sd over 3 seeds) | Drafts / round | Draft ms ↓ | Round ms ↓ | Tok/s ↑ | Speedup ↑ [95% CI] | Native loop: AL / round ms / speedup |
 |---|---|---|---|---|---|---|---|---|---|
 | AR | — | — | 1.00 | — | — | 25.5 | 39.2 | 1.00× | — |
-| EAGLE-3 (chain, 7 drafts) | pending | pending | pending | pending | pending | pending | pending | pending | pending |
+| EAGLE-3 (chain, 7 drafts) | 182M | 18.4 (A100) | 3.22 ± 0.23 | 7 | 14.7 | 66.5 | 48.4 | 1.22× [1.18, 1.28] | 3.21 / 41.3 / 1.96× |
 | DFlash | 629M | 8.2 (A100) | 2.51 ± 0.06 | 32 | 7.2 | 59.3 | 42.3 | 1.08× [1.02, 1.15] | 2.50 / 33.7 / 1.89× |
 | DFlash2 | 721M | 9.8 (A100) | 2.48 ± 0.13 | 32 | 12.9 | 65.5 | 37.9 | 0.97× [0.92, 1.02] | 2.63 / 40.0 / 1.68× |
 | DSpark | 696M | 3.8 (H200) | 2.79 ± 0.05 | 32 | 15.1 | 67.7 | 41.3 | 1.05× [1.00, 1.11] | 2.69 / 42.2 / 1.63× |
@@ -75,8 +75,9 @@ Extra rows:
 ![AL vs compute](results/al_vs_compute.png)
 
 Findings:
-- **Drafter quality (shared loop, same loop for all):** CD5 has the highest real AL of the trained drafters (3.20 vs 2.79 DSpark, 2.51 DFlash, 2.48 DFlash2, 1.8-1.9 FlashMap) and the cheapest draft (6.5 ms). Its gain comes from draft position 1 (P(accept)=0.81 vs 0.28-0.58); at positions 2-12 its conditional acceptance is *lower* than the baselines'.
-- **Speedup:** in the shared loop CD5 is the only trained drafter clearly above AR (1.40x; Sigma self-spec 1.38x). With the native loop (bonus token verified together with the next drafts, saving one Sigma pass per round) DFlash reaches 1.89x, DFlash2 1.68x, DSpark 1.63x. CD5 conditions on Sigma's features of the anchor token, so it cannot use that loop as built: the 1.40x vs 1.89x gap is a loop difference, not drafter quality.
+- **Accepted tokens per round, measured in the same loop for every method (shared loop):** EAGLE-3 (3.22 ± 0.23) and CD5 (3.20 ± 0.07) tie at the top of the trained drafters; their 95% CIs overlap almost completely. The next best are DSpark 2.79, DFlash 2.51, DFlash2 2.48 and FlashMap 1.8-1.9. EAGLE-3 reaches its AL with 7 sequential drafts (14.7 ms), CD5 with one parallel pass of 32 (6.5 ms). CD5's acceptance at draft position 1 is 0.81, against 0.28-0.58 for the parallel baselines; at positions 2-12 it is lower than theirs.
+- **Speedup in the shared loop:** CD5 is the fastest trained drafter, at 1.40× (EAGLE-3 1.22×, Sigma self-spec 1.38×). Its edge over EAGLE-3 comes entirely from a cheaper draft (58 vs 66 ms per round at equal AL).
+- **Speedup in the native loop:** EAGLE-3 and DFlash-style drafters verify the bonus token together with the next drafts, saving one Sigma pass per round. That gives EAGLE-3 1.96×, DFlash 1.89×, DFlash2 1.68× and DSpark 1.63×. CD5 conditions on Sigma's features of the anchor token, so it cannot use that loop as built. The 1.40× vs 1.96× gap is a loop difference, not drafter quality.
 - **FlashMap:** flow-map distillation lowers real AL as it trains (2.29 at 12k -> 1.80 at 36k) while its KL keeps falling. The 1-step flow teacher with no distillation (2.34) is as good as the validation-selected checkpoint.
-- **Compute:** CD5's 60k steps are ~5.3e18 FLOPs including its frozen Sigma teacher pass, vs ~4.2e18 for DFlash. No baseline curve reaches CD5's AL at any checkpoint (see AL vs compute).
-- DFlash2 is noisy between checkpoints (2.73 at 50k, 2.38 at 60k, 1 seed); the 3-seed final is 2.48.
+- **Compute:** CD5's 60k steps are about 5.3e18 FLOPs, counting its frozen Sigma teacher pass; EAGLE-3 is about 5.8e18 and DFlash about 4.2e18. EAGLE-3 matches CD5's AL at about the same compute. The other baselines stay below it at every checkpoint.
+- Single-seed checkpoint curves are noisy: DFlash2 measured 2.73 at 50k and 2.38 at 60k, and EAGLE-3 3.20 at 50k and 3.02 at 60k. The 3-seed finals (60k) are the numbers to quote.
