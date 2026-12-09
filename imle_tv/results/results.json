@@ -1,0 +1,98 @@
+{
+ "rows": [
+  {
+   "name": "Original CD5",
+   "total_steps": 60000,
+   "AL": 3.2025790349417638,
+   "drafted": 2.2078480310593456,
+   "draft_ms": 6.327910542924472,
+   "tok_s": 55.56982190042595,
+   "n": 300,
+   "speedup": 1.4084550249377883,
+   "offline": {
+    "step": 0,
+    "total_step": 60000,
+    "ema/step": 0,
+    "ema/total_step": 60000,
+    "ema/expected_al": 4.792364597320557,
+    "ema/tv_ar": 0.782777726650238,
+    "ema/tv_ar_slot1_4": 0.409213662147522,
+    "ema/tvw_ar_rand": 0.6061333417892456,
+    "ema/tvw_ar_minK": 0.6008554697036743,
+    "ema/tv_diff": 0.5695142149925232,
+    "ema/top1_diff": 0.3568269908428192,
+    "ema/sens_student": 0.04843747988343239,
+    "ema/sens_student_slot1_4": 0.02518054097890854,
+    "ema/sens_teacher": 0.19328664243221283,
+    "ema/sens_teacher_slot1_4": 0.047275763005018234,
+    "ema/n_blocks": 2643
+   }
+  },
+  {
+   "name": "CD5 + IMLE-TV",
+   "total_steps": 80000,
+   "AL": 3.1881319777266808,
+   "drafted": 2.193395573039311,
+   "draft_ms": 6.417424366534059,
+   "tok_s": 54.61208033478071,
+   "n": 300,
+   "speedup": 1.3841804119447514,
+   "diff": -0.014452458020034697,
+   "diff_ci": [
+    -0.1802541874913378,
+    0.16003932820239236
+   ],
+   "offline": {
+    "step": 20000,
+    "total_step": 80000,
+    "ema/step": 20000,
+    "ema/total_step": 80000,
+    "ema/expected_al": 4.627142429351807,
+    "ema/tv_ar": 0.7616408467292786,
+    "ema/tv_ar_slot1_4": 0.41309723258018494,
+    "ema/tvw_ar_rand": 0.5999350547790527,
+    "ema/tvw_ar_minK": 0.540444552898407,
+    "ema/tv_diff": 0.7188350558280945,
+    "ema/top1_diff": 0.2459208220243454,
+    "ema/sens_student": 0.27491211891174316,
+    "ema/sens_student_slot1_4": 0.24399501085281372,
+    "ema/sens_teacher": 0.19328664243221283,
+    "ema/sens_teacher_slot1_4": 0.047275763005018234,
+    "ema/n_blocks": 2643
+   }
+  },
+  {
+   "name": "CD5 + IMLE-TV",
+   "total_steps": 100000,
+   "AL": 3.229957805907173,
+   "drafted": 2.2360846193861628,
+   "draft_ms": 6.514162088279731,
+   "tok_s": 54.43740229294276,
+   "n": 300,
+   "speedup": 1.3797530778745828,
+   "diff": 0.02823658832681719,
+   "diff_ci": [
+    -0.15890013975133926,
+    0.22600106908024173
+   ],
+   "offline": {
+    "step": 40000,
+    "total_step": 100000,
+    "ema/step": 40000,
+    "ema/total_step": 100000,
+    "ema/expected_al": 4.775095462799072,
+    "ema/tv_ar": 0.7606037855148315,
+    "ema/tv_ar_slot1_4": 0.41205182671546936,
+    "ema/tvw_ar_rand": 0.5990824103355408,
+    "ema/tvw_ar_minK": 0.5374941825866699,
+    "ema/tv_diff": 0.7178242206573486,
+    "ema/top1_diff": 0.24957433342933655,
+    "ema/sens_student": 0.28202149271965027,
+    "ema/sens_student_slot1_4": 0.25206461548805237,
+    "ema/sens_teacher": 0.19328664243221283,
+    "ema/sens_teacher_slot1_4": 0.047275763005018234,
+    "ema/n_blocks": 2643
+   }
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "gpu": "NVIDIA A100-SXM4-80GB",
+ "seeds": 3,
+ "ar_tok_per_s": null,
+ "summary": {
+  "imle": {
+   "tokens_per_round": 3.2299578189849854,
+   "drafted_per_round": 2.2360846996307373,
+   "drafted_ci": [
+    2.096630811691284,
+    2.3740158081054688
+   ],
+   "tok_per_s": 54.437400817871094,
+   "ms_draft_per_round": 6.514162540435791,
+   "ms_per_round": 59.3334324657917
+  }
+ }
+}
