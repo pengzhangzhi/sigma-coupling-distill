@@ -99,3 +99,54 @@ This is an oracle. B uses the gold continuation's AR conditionals, and z has 512
 to encode the answer. A uses the Sigma teacher's output at z₀, which is available at deployment but costs a 26-layer
 call. No inference speedup is claimed. The open question for a learned coupling is whether such z can be
 *predicted* from the context alone, and whether they can stay closer to the Gaussian shell.
+
+**Metric note.** "MC-AL HM" is the harmonic mean of per-block MC-AL over blocks; "AM" is the arithmetic mean of the
+same numbers. In EXP-001 the step-0 HM is 2.748 and the AM is 4.966. HM is the real-loop proxy: it ranks checkpoints
+the same way the real loop does but isn't calibrated (CD5 on the full held-out pool: HM 2.64, real 3.27 tokens/round).
+
+# EXP-002: what is in the optimized noise? (`exp002.py`, `plot002.py`)
+
+Frozen CD5 is evaluated on the same 512 blocks with the same MC-AL uniforms, so every number is paired against z0.
+- Norms are over the whole 512-d block vector.
+- z* is the EXP-001 lr-0.1 optimum.
+- The mean displacement comes from a **separate training split**: `noise_opt.py --held onpolicy_train_25k.pt
+  --first_rows 400`, 512 blocks. It reproduces EXP-001 there: B +0.731, A +0.429 HM, with Sigma at +0.949.
+- In this run z0 scores HM 2.732 vs 2.748 in EXP-001, because EXP-001 rounded z0 to fp32 before the forward pass
+  (bf16 numerics). Paired deltas below use this run's z0.
+
+| condition | B: ‖z‖ | B: ΔHM [95% CI] | A: ‖z‖ | A: ΔHM [95% CI] |
+|---|---|---|---|---|
+| z0 (CD5) | 22.6 | 0 (HM 2.732) | 22.6 | 0 |
+| scale 0 / 0.5 / 1.5 / 2 | — | −0.021 / −0.001 / +0.007 / +0.003 (all n.s.) | — | same |
+| scale 3 / 4 | 68 / 91 | −0.066 / −0.250 | | same |
+| random Gaussian at ‖z*‖ | 80.1 | −0.132 [−0.181, −0.088] | 68.9 | −0.088 [−0.130, −0.050] |
+| z0 + random step of size ‖z* − z0‖ | 79.7 | −0.127 [−0.174, −0.081] | 68.7 | −0.075 [−0.113, −0.039] |
+| **z* rescaled to ‖z0‖** | 22.6 | **+0.112 [+0.083, +0.142]** | 22.6 | **+0.092 [+0.066, +0.120]** |
+| z* of another context | 80.1 | −0.242 [−0.311, −0.180] | 68.9 | −0.112 [−0.159, −0.071] |
+| z0 + another context's displacement | 79.8 | −0.212 [−0.275, −0.157] | 68.8 | −0.114 [−0.167, −0.069] |
+| z0 + mean training displacement | 25.0 | +0.012 [−0.005, +0.031] | 24.2 | +0.019 [+0.000, +0.039] |
+| interp α = 0.25 / norm-only | 30.1 | +0.125 / +0.009 | 28.1 | +0.086 / +0.009 |
+| interp α = 0.5 / norm-only | 45.0 | +0.275 / +0.004 | 39.9 | +0.223 / +0.014 |
+| interp α = 0.75 / norm-only | 62.1 | +0.556 / −0.026 | 53.9 | +0.403 / −0.001 |
+| interp α = 1 (z*) / norm-only | 80.1 | +0.757 / −0.134 | 68.9 | +0.460 / −0.062 |
+| interp α = 1.25 / norm-only | 98.5 | +0.363 / −0.321 | 84.2 | +0.247 / −0.206 |
+
+![](exp002.png)
+
+**Conclusions**
+- **Hypothesis A (magnitude) is rejected.** Scaling z0 by 0.5–2× does nothing. Every larger-norm input without the
+  learned direction hurts: s·z0 for s ≥ 3, random noise at ‖z*‖, a random step of the oracle's size, and z0
+  rescaled to each interpolant's norm.
+- **Hypothesis B (information) is supported, and the information is context-specific.**
+  - Another context's z* or displacement is *worse* than random noise of the same norm (B: −0.24 / −0.21 vs −0.13),
+    so the displacement carries content that actively misleads elsewhere.
+  - The mean displacement estimated on the training split, the "universal direction", is worth only +0.01–0.02.
+- **Direction and magnitude are both needed.**
+  - At the Gaussian norm, the optimized direction keeps +0.11 (B) / +0.09 (A), about 15–20% of the oracle gain.
+  - Along the line from z0 to z*, the gain grows faster than linearly (+0.13, +0.28, +0.56, +0.76 at α = 0.25 … 1)
+    and overshoots at 1.25.
+  - The large norm works as an *amplifier of the informative direction*, not as a benefit in its own right.
+- **Implication for the next step.** Of the paths you listed, a context-conditioned noise network (Idea B) fits:
+  there is no universal transformation and no magnitude trick to exploit. A prior-preserving version can only reach
+  about +0.1 HM (about 13% of the gap). Recovering more requires producing off-shell, context-specific
+  displacements, which the student would have to infer from the prefix alone.

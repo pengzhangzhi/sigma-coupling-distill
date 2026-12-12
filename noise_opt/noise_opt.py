@@ -29,8 +29,8 @@ from scd.sigma import BLOCK, ED, DraftConsts, clean_pass, draft_logits, load_sig
 from scd.student import load_student  # noqa: E402
 
 p = argparse.ArgumentParser()
-p.add_argument("--target", choices=["teacher", "ar"], required=True)
-p.add_argument("--lr", type=float, required=True)
+p.add_argument("--target", choices=["teacher", "ar"], default="ar")
+p.add_argument("--lr", type=float, default=0.1)
 p.add_argument("--steps", type=int, default=100)
 p.add_argument("--evals", default="0,1,5,10,20,50,100")
 p.add_argument("--n_blocks", type=int, default=512)
@@ -38,7 +38,8 @@ p.add_argument("--k_draws", type=int, default=8)
 p.add_argument("--student", default=os.path.join(os.environ.get("SCD_DATA", "data"), "cd5_tv_60k.pt"))
 p.add_argument("--held", default="onpolicy_heldout.pt")
 p.add_argument("--max_rows", type=int, default=0, help="debug: only the first N rows that hold selected blocks")
-p.add_argument("--out", required=True)
+p.add_argument("--first_rows", type=int, default=0, help="use only the first N rows of --held (e.g. a training split)")
+p.add_argument("--out", default="")
 a = p.parse_args()
 EVALS = sorted({int(x) for x in a.evals.split(",")} | {0, a.steps})
 torch.backends.cuda.enable_cudnn_sdp(False)
@@ -62,6 +63,8 @@ w_student0, w_model0 = wsum(st), wsum(model)
 
 # ---- the mcal.py block set and z_0 stream (seed 1234: anchors; seed 1235 on cuda: z, drawn per row in chunks of 16)
 rows = load_rows(a.held)
+if a.first_rows:
+    rows = rows[:a.first_rows]
 anchors = sample_anchors(rows, 32, torch.Generator().manual_seed(1234), need_full_block=True)
 zgen = torch.Generator(device="cuda").manual_seed(1235)
 blocks = []  # (row, anchor, z0 [32,16] float64, mcal block index)
@@ -143,99 +146,100 @@ def metrics(lq, PT, PAR, z, z0, ids, ans, u):
             "tvT_by_slot": tvT, "tvR_by_slot": tvR}
 
 
-res = {s: {} for s in EVALS}
-res["teacher"] = {}
-z_saved = {s: [] for s in EVALS}
-meta = {"row": [], "anchor": [], "mcal_index": [], "z0": [], "u_index": []}
-checks = {"grad_nonzero_min": float("inf")}
-gidx = {b[3]: i for i, b in enumerate(blocks)}
-t0 = time.time()
-for ri, r in enumerate(row_ids):
-    bl = by_row[r]
-    ids, _ = rows[r]
-    seq = ids[None].cuda()
-    T = seq.shape[1]
-    ans = [b[1] for b in bl]
-    an_t = torch.tensor(ans, device="cuda")[None]
-    A = len(ans)
-    z0 = torch.stack([b[2] for b in bl])  # [A,32,16] float64
-    u = U[[gidx[b[3]] for b in bl]]
-    with torch.no_grad():
-        cache, hfin = clean_pass(model, seq)
-        lt = student_logits(z0.view(1, -1, ED), an_t, cache, T, TEACHER)
-        PT = lt.float().softmax(-1).view(A, BLOCK, -1)
-        tgt_idx = (an_t[0, :, None] + torch.arange(BLOCK, device="cuda") - 1).reshape(-1)
-        PAR = model.ar_head(hfin[0, tgt_idx]).float().softmax(-1).view(A, BLOCK, -1)
-        PT_hash, PAR_hash = PT.sum(-1).sum().item() + PT.max().item(), PAR.sum().item() + PAR.max().item()
-        mt = metrics(lt, PT, PAR, z0, z0, ids, ans, u)
-    for k, v in mt.items():
-        res["teacher"].setdefault(k, []).append(v.cpu())
-    P = PT if a.target == "teacher" else PAR
-    zv = z0.float().clone().requires_grad_(True)
-    opt = torch.optim.Adam([zv], lr=a.lr)
-    for step in range(a.steps + 1):
-        lq = student_logits(zv.double().view(1, -1, ED), an_t, cache, T)
-        if step in EVALS:
-            m_ = metrics(lq.detach(), PT, PAR, zv.detach().double(), z0, ids, ans, u)
-            for k, v in m_.items():
-                res[step].setdefault(k, []).append(v.cpu())
-            z_saved[step].append(zv.detach().cpu().clone())
-        if step == a.steps:
-            break
-        q = lq.float().softmax(-1).view(A, BLOCK, -1)
-        loss = wtv(0.5 * (q - P).abs().sum(-1)).sum()
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        if step == 0:
-            gn = zv.grad.view(A, -1).norm(dim=-1)
-            checks["grad_nonzero_min"] = min(checks["grad_nonzero_min"], gn.min().item())
-            assert torch.isfinite(zv.grad).all()
-        opt.step()
-    with torch.no_grad():  # targets untouched
-        assert PT.sum(-1).sum().item() + PT.max().item() == PT_hash and PAR.sum().item() + PAR.max().item() == PAR_hash
-    for b in bl:
-        meta["row"].append(r); meta["anchor"].append(b[1]); meta["mcal_index"].append(b[3]); meta["u_index"].append(gidx[b[3]])
-    meta["z0"].append(z0.float().cpu())
-    if ri % 10 == 0:
-        s0, sN = res[0], res[a.steps]
-        print(f"row {ri + 1}/{len(row_ids)} ({time.time() - t0:.0f}s) blocks so far {sum(x.numel() for x in s0['mc_al'])} | "
-              f"tvT_w {torch.cat(s0['tvT_w']).mean():.3f}->{torch.cat(sN['tvT_w']).mean():.3f} "
-              f"tvR_w {torch.cat(s0['tvR_w']).mean():.3f}->{torch.cat(sN['tvR_w']).mean():.3f} "
-              f"mcAL {torch.cat(s0['mc_al']).mean():.3f}->{torch.cat(sN['mc_al']).mean():.3f}", flush=True)
+if __name__ == "__main__":
+    res = {s: {} for s in EVALS}
+    res["teacher"] = {}
+    z_saved = {s: [] for s in EVALS}
+    meta = {"row": [], "anchor": [], "mcal_index": [], "z0": [], "u_index": []}
+    checks = {"grad_nonzero_min": float("inf")}
+    gidx = {b[3]: i for i, b in enumerate(blocks)}
+    t0 = time.time()
+    for ri, r in enumerate(row_ids):
+        bl = by_row[r]
+        ids, _ = rows[r]
+        seq = ids[None].cuda()
+        T = seq.shape[1]
+        ans = [b[1] for b in bl]
+        an_t = torch.tensor(ans, device="cuda")[None]
+        A = len(ans)
+        z0 = torch.stack([b[2] for b in bl])  # [A,32,16] float64
+        u = U[[gidx[b[3]] for b in bl]]
+        with torch.no_grad():
+            cache, hfin = clean_pass(model, seq)
+            lt = student_logits(z0.view(1, -1, ED), an_t, cache, T, TEACHER)
+            PT = lt.float().softmax(-1).view(A, BLOCK, -1)
+            tgt_idx = (an_t[0, :, None] + torch.arange(BLOCK, device="cuda") - 1).reshape(-1)
+            PAR = model.ar_head(hfin[0, tgt_idx]).float().softmax(-1).view(A, BLOCK, -1)
+            PT_hash, PAR_hash = PT.sum(-1).sum().item() + PT.max().item(), PAR.sum().item() + PAR.max().item()
+            mt = metrics(lt, PT, PAR, z0, z0, ids, ans, u)
+        for k, v in mt.items():
+            res["teacher"].setdefault(k, []).append(v.cpu())
+        P = PT if a.target == "teacher" else PAR
+        zv = z0.float().clone().requires_grad_(True)
+        opt = torch.optim.Adam([zv], lr=a.lr)
+        for step in range(a.steps + 1):
+            lq = student_logits(zv.double().view(1, -1, ED), an_t, cache, T)
+            if step in EVALS:
+                m_ = metrics(lq.detach(), PT, PAR, zv.detach().double(), z0, ids, ans, u)
+                for k, v in m_.items():
+                    res[step].setdefault(k, []).append(v.cpu())
+                z_saved[step].append(zv.detach().cpu().clone())
+            if step == a.steps:
+                break
+            q = lq.float().softmax(-1).view(A, BLOCK, -1)
+            loss = wtv(0.5 * (q - P).abs().sum(-1)).sum()
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            if step == 0:
+                gn = zv.grad.view(A, -1).norm(dim=-1)
+                checks["grad_nonzero_min"] = min(checks["grad_nonzero_min"], gn.min().item())
+                assert torch.isfinite(zv.grad).all()
+            opt.step()
+        with torch.no_grad():  # targets untouched
+            assert PT.sum(-1).sum().item() + PT.max().item() == PT_hash and PAR.sum().item() + PAR.max().item() == PAR_hash
+        for b in bl:
+            meta["row"].append(r); meta["anchor"].append(b[1]); meta["mcal_index"].append(b[3]); meta["u_index"].append(gidx[b[3]])
+        meta["z0"].append(z0.float().cpu())
+        if ri % 10 == 0:
+            s0, sN = res[0], res[a.steps]
+            print(f"row {ri + 1}/{len(row_ids)} ({time.time() - t0:.0f}s) blocks so far {sum(x.numel() for x in s0['mc_al'])} | "
+                  f"tvT_w {torch.cat(s0['tvT_w']).mean():.3f}->{torch.cat(sN['tvT_w']).mean():.3f} "
+                  f"tvR_w {torch.cat(s0['tvR_w']).mean():.3f}->{torch.cat(sN['tvR_w']).mean():.3f} "
+                  f"mcAL {torch.cat(s0['mc_al']).mean():.3f}->{torch.cat(sN['mc_al']).mean():.3f}", flush=True)
 
-checks["weights_unchanged"] = (wsum(st) == w_student0) and (wsum(model) == w_model0)
-assert checks["weights_unchanged"], "model weights changed"
-assert checks["grad_nonzero_min"] > 0, "zero noise gradient"
-out = {k: {m_: torch.cat(v) for m_, v in d.items()} for k, d in res.items()}
-meta = {k: (torch.cat(v) if k == "z0" else torch.tensor(v)) for k, v in meta.items()}
-# step-0 reproduction: same blocks / z_0 as mcal.py's CD5 run (its per-block dump, 1 draw each, different draws)
-dump = os.environ.get("MCAL_CD5_DUMP", "/work/zp70/sigma_cd/results/dmad/mcal/cd5.pt")
-if os.path.exists(dump) and a.student.endswith("cd5_tv_60k.pt"):
-    ref = torch.load(dump)[meta["mcal_index"]]
-    mine = out[0]["mc_al"]
-    dd = mine - ref
-    checks["step0_vs_mcal_dump"] = {"mine_K_draws": mine.mean().item(), "mcal_1_draw": ref.mean().item(),
-                                    "diff": dd.mean().item(), "diff_se": (dd.std() / dd.numel() ** 0.5).item()}
-torch.save({"args": vars(a), "metrics": out, "z": {s: torch.cat(v) for s, v in z_saved.items()}, "meta": meta,
-            "checks": checks, "held": a.held, "student": a.student, "n_blocks": NB}, a.out)
-print("checks", checks, flush=True)
-
-
-def hm(x):
-    return (1 / (1 / x).mean()).item()
+    checks["weights_unchanged"] = (wsum(st) == w_student0) and (wsum(model) == w_model0)
+    assert checks["weights_unchanged"], "model weights changed"
+    assert checks["grad_nonzero_min"] > 0, "zero noise gradient"
+    out = {k: {m_: torch.cat(v) for m_, v in d.items()} for k, d in res.items()}
+    meta = {k: (torch.cat(v) if k == "z0" else torch.tensor(v)) for k, v in meta.items()}
+    # step-0 reproduction: same blocks / z_0 as mcal.py's CD5 run (its per-block dump, 1 draw each, different draws)
+    dump = os.environ.get("MCAL_CD5_DUMP", "/work/zp70/sigma_cd/results/dmad/mcal/cd5.pt")
+    if os.path.exists(dump) and a.student.endswith("cd5_tv_60k.pt") and a.held == "onpolicy_heldout.pt" and not a.first_rows:
+        ref = torch.load(dump)[meta["mcal_index"]]
+        mine = out[0]["mc_al"]
+        dd = mine - ref
+        checks["step0_vs_mcal_dump"] = {"mine_K_draws": mine.mean().item(), "mcal_1_draw": ref.mean().item(),
+                                        "diff": dd.mean().item(), "diff_se": (dd.std() / dd.numel() ** 0.5).item()}
+    torch.save({"args": vars(a), "metrics": out, "z": {s: torch.cat(v) for s, v in z_saved.items()}, "meta": meta,
+                "checks": checks, "held": a.held, "student": a.student, "n_blocks": NB}, a.out)
+    print("checks", checks, flush=True)
 
 
-print(f"\n== target={a.target} lr={a.lr}  ({NB} blocks, K={a.k_draws} paired draws/block)")
-print(f"{'step':>7} {'tvT_w':>6} {'tvT':>6} {'top1T':>6} {'tvR_w':>6} {'tvR':>6} {'expAL':>6} {'mcAM':>6} {'mcHM':>6} "
-      f"{'dHM [95% CI]':>22} {'ent':>5} {'maxp':>5} {'|z|':>6} {'|dz|rel':>7}")
-g = torch.Generator().manual_seed(0)
-bi = torch.randint(0, NB, (2000, NB), generator=g)
-base = out[0]["mc_al"]
-for s in EVALS + ["teacher"]:
-    d = out[s]
-    x = d["mc_al"]
-    diff = 1 / (1 / x[bi]).mean(1) - 1 / (1 / base[bi]).mean(1)
-    print(f"{str(s):>7} {d['tvT_w'].mean():6.3f} {d['tvT'].mean():6.3f} {d['top1T'].mean():6.3f} {d['tvR_w'].mean():6.3f} "
-          f"{d['tvR'].mean():6.3f} {d['exp_al'].mean():6.3f} {x.mean():6.3f} {hm(x):6.3f} "
-          f"{hm(x) - hm(base):+7.3f} [{diff.quantile(.025):+.3f},{diff.quantile(.975):+.3f}] {d['ent'].mean():5.2f} "
-          f"{d['maxp'].mean():5.3f} {d['z_norm'].mean():6.2f} {d['dz_rel'].mean():7.3f}")
+    def hm(x):
+        return (1 / (1 / x).mean()).item()
+
+
+    print(f"\n== target={a.target} lr={a.lr}  ({NB} blocks, K={a.k_draws} paired draws/block)")
+    print(f"{'step':>7} {'tvT_w':>6} {'tvT':>6} {'top1T':>6} {'tvR_w':>6} {'tvR':>6} {'expAL':>6} {'mcAM':>6} {'mcHM':>6} "
+          f"{'dHM [95% CI]':>22} {'ent':>5} {'maxp':>5} {'|z|':>6} {'|dz|rel':>7}")
+    g = torch.Generator().manual_seed(0)
+    bi = torch.randint(0, NB, (2000, NB), generator=g)
+    base = out[0]["mc_al"]
+    for s in EVALS + ["teacher"]:
+        d = out[s]
+        x = d["mc_al"]
+        diff = 1 / (1 / x[bi]).mean(1) - 1 / (1 / base[bi]).mean(1)
+        print(f"{str(s):>7} {d['tvT_w'].mean():6.3f} {d['tvT'].mean():6.3f} {d['top1T'].mean():6.3f} {d['tvR_w'].mean():6.3f} "
+              f"{d['tvR'].mean():6.3f} {d['exp_al'].mean():6.3f} {x.mean():6.3f} {hm(x):6.3f} "
+              f"{hm(x) - hm(base):+7.3f} [{diff.quantile(.025):+.3f},{diff.quantile(.975):+.3f}] {d['ent'].mean():5.2f} "
+              f"{d['maxp'].mean():5.3f} {d['z_norm'].mean():6.2f} {d['dz_rel'].mean():7.3f}")
