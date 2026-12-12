@@ -28,7 +28,7 @@ from torch.nn.utils import parametrize
 
 _extra = {"--lam_t": "0.005", "--lam_r": "0.005", "--g_warmup": "500", "--save_steps": "2000,5000,10000",
           "--noise_tmax": "0", "--sn": "0", "--input": "soft", "--tv_w": "0", "--gap_route": "0", "--gap_tau": "0.5",
-          "--mcal_rows": "0", "--critic": "diff"}
+          "--mcal_rows": "0", "--critic": "diff", "--oracle_k": "2"}
 _argv, _mine, i = [sys.argv[0]], {}, 1
 while i < len(sys.argv):
     if sys.argv[i] in _extra:
@@ -47,7 +47,11 @@ SAVE_STEPS = {int(x) for x in cfg["save_steps"].split(",")}
 TMAX, SN, INPUT, TV_W = float(cfg["noise_tmax"]), int(cfg["sn"]), cfg["input"], float(cfg["tv_w"])
 GAP, GAP_TAU = int(cfg["gap_route"]), float(cfg["gap_tau"])
 CRITIC = cfg["critic"]  # diff: Sigma diffusion path (16-d E, gamma-conditioned); ar: Sigma AR path (3072-d token emb, causal)
-assert CRITIC in ("diff", "ar") and not (CRITIC == "ar" and TMAX > 0)
+# oracle (diagnostic, not a GAN): no learned D; the generator term is the exact verifier acceptance of the student's
+# sampled block, i.e. -E_{d~q_S}[AL(d)] (REINFORCE with per-slot reward-to-go + leave-one-out baseline over K draws,
+# plus the pathwise term through q in a_i = min(1, p_AR/q)). LAM_T = its weight, K = --oracle_k.
+assert CRITIC in ("diff", "ar", "oracle") and not (CRITIC == "ar" and TMAX > 0)
+ORACLE_K = int(cfg["oracle_k"])
 BETAS, WD, CLIP = (0.0, 0.99), 0.01, 10.0
 MAIN, WORLD, OUT = m.MAIN, m.WORLD, m.OUT
 BLOCK, ED = m.BLOCK, m.ED
@@ -170,8 +174,52 @@ def prepare(ids, lens, anchors, z):
     with torch.no_grad():
         top1 = (ls.argmax(-1) == lt.argmax(-1)).float().mean()
         e, mx = m.ent_maxp(probs=ps.detach())
-    return dict(B=B, T=T, A=A, anchors=anchors, cache=cache, HT=HT, HR=HR, HS=HS, valid=valid, ltv=ltv, tv=tv,
+    return dict(B=B, T=T, A=A, anchors=anchors, cache=cache, hfin=hfin, ps=ps, HT=HT, HR=HR, HS=HS, valid=valid, ltv=ltv, tv=tv,
                 top1=top1, ent=e.mean(), maxp=mx.mean())
+
+
+@torch.no_grad()
+def verify_logp(d, pb):
+    """log p_AR(d_i | prefix, d_<i) for packed drafts d [B, A*32] (Sigma teacher-forced on [prefix, d], causal)."""
+    B, T, anchors = pb["B"], pb["T"], pb["anchors"]
+    Q = d.shape[1]
+    mask = m.packed_mask(anchors, T).clone()
+    mask[..., T:] &= pb["valid"].reshape(B, 1, 1, -1) & torch.ones(Q, Q, dtype=torch.bool, device=d.device).tril()
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        h, _ = m.run_layers(m.model, m.model.encoder.layers, m.model.encoder.embed_tokens(d),
+                            m.packed_positions(anchors), mask, pb["cache"])
+        h = m.model.encoder.norm(h).view(B, -1, BLOCK, h.shape[-1])
+        h0 = pb["hfin"].gather(1, (anchors - 1)[..., None].expand(-1, -1, h.shape[-1]))  # predicts slot 0
+        hh = torch.cat([h0[:, :, None], h[:, :, :-1]], 2).reshape(B, Q, -1)
+    out = torch.empty(B, Q, device=d.device)
+    for b in range(B):
+        lg = m.model.ar_head(hh[b]).float()
+        out[b] = lg.gather(1, d[b, :, None])[:, 0] - lg.logsumexp(-1)
+    return out
+
+
+def oracle_loss(pb):
+    """-(E_q[AL]) surrogate. Returns (loss, mean AL of the sampled drafts)."""
+    B, A = pb["B"], pb["A"]
+    ps = pb["ps"].view(B, A * BLOCK, -1)
+    valid = pb["valid"].view(B, A, BLOCK).float()
+    Rs, lq_all, rpath = [], [], []
+    for _ in range(ORACLE_K):
+        with torch.no_grad():
+            d = torch.multinomial(ps.detach().view(-1, ps.shape[-1]).float(), 1)[:, 0].view(B, -1)
+        lp = verify_logp(d, pb).view(B, A, BLOCK)
+        q = ps.gather(2, d[..., None])[..., 0].float().view(B, A, BLOCK)
+        acc = (lp.exp() / q).clamp(max=1) * valid  # pathwise in q
+        cp = torch.cumprod(acc, 2)
+        rtg = cp.detach().flip(2).cumsum(2).flip(2)  # reward-to-go: sum_{k>=j} prod_{i<=k} a_i (d_j affects k>=j)
+        Rs.append(rtg); lq_all.append(q.clamp(min=1e-30).log()); rpath.append(1 + cp.sum(2))
+    Rs = torch.stack(Rs)  # [K,B,A,32]
+    base = (Rs.sum(0, keepdim=True) - Rs) / max(ORACLE_K - 1, 1) if ORACLE_K > 1 else Rs.mean()
+    adv = (Rs - base)
+    vs = valid.sum().clamp(min=1)
+    score = -sum((adv[k] * lq_all[k] * valid).sum() for k in range(ORACLE_K)) / (ORACLE_K * vs / BLOCK)
+    path = -sum(r.mean() for r in rpath) / ORACLE_K
+    return score + path, torch.stack([r.detach().mean() for r in rpath]).mean()
 
 
 def teacher_weight(t):
@@ -187,11 +235,15 @@ def train_step(batch, diag):
     B, A = pb["B"], pb["A"]
     # ---- generator (DMAD order: G first, on the current D)
     disc.requires_grad_(False)
-    tG = sample_t(B, A)
-    gT, gR = disc(feats(pb["HS"], pb, tG), pb["valid"])
-    w = teacher_weight(tG) if tG is not None else None
-    lgt = -gT.mean() if w is None else -(gT * w).sum() / w.sum().clamp(min=1.0)
-    lgr = -gR.mean()
+    if CRITIC == "oracle":
+        lgt, al_s = oracle_loss(pb)
+        lgr = 0 * lgt
+    else:
+        tG = sample_t(B, A)
+        gT, gR = disc(feats(pb["HS"], pb, tG), pb["valid"])
+        w = teacher_weight(tG) if tG is not None else None
+        lgt = -gT.mean() if w is None else -(gT * w).sum() / w.sum().clamp(min=1.0)
+        lgr = -gR.mean()
     loss = TV_W * pb["ltv"] + LAM_T * lgt + LAM_R * lgr
     opt.zero_grad(set_to_none=True)
     dg = {}
@@ -223,6 +275,12 @@ def train_step(batch, diag):
     with torch.no_grad():
         for pe, ps_ in zip(m.ema.parameters(), m.student.parameters()):
             pe.lerp_(ps_, 1 - a.ema)
+    if CRITIC == "oracle":
+        z0 = torch.zeros((), device="cuda")
+        st = {"L_TV": pb["ltv"].detach(), "L_GT": lgt.detach(), "L_GR": al_s, "L_G": loss.detach(), "LD_T": z0,
+              "LD_R": z0, "accD_T": z0, "accD_R": z0, "gnG_pre": gn.float(), "top1": pb["top1"], "ent_S": pb["ent"],
+              "maxp_S": pb["maxp"]}
+        return st, dg
     # ---- discriminator (same student outputs, detached; one t per block index shared by T/R/S)
     disc.requires_grad_(True)
     tD = sample_t(B, A)
@@ -291,13 +349,14 @@ def do_eval(step):
     rec = {"step": step, **{f"ema/{k}": v for k, v in m.run_eval(step, m.ema).items()}}
     rows = m.held_rows[:int(cfg["mcal_rows"])] if int(cfg["mcal_rows"]) else m.held_rows
     rec.update({f"ema/{k}": v for k, v in mc_al(m.model, m.dc, rows, m.ema.layers, m.ema.norm).items()})
-    rec.update({f"ema/{k}": v for k, v in held_d_acc().items()})
+    if CRITIC != "oracle":
+        rec.update({f"ema/{k}": v for k, v in held_d_acc().items()})
     disc.train()
     rec["eval_s"] = time.time() - t0
     with open(os.path.join(OUT, "eval.jsonl"), "a") as f:
         f.write(json.dumps(rec) + "\n")
     keys = ("expected_al", "mc_al", "tv_ar", "tv_diff", "top1_diff", "sens_student", "ent_S", "heldD_T", "heldD_R")
-    print(json.dumps({"step": step, **{k: round(rec[f"ema/{k}"], 4) for k in keys}}), flush=True)
+    print(json.dumps({"step": step, **{k: round(rec[f"ema/{k}"], 4) for k in keys if f"ema/{k}" in rec}}), flush=True)
 
 
 def save(step):
