@@ -150,3 +150,52 @@ Frozen CD5 is evaluated on the same 512 blocks with the same MC-AL uniforms, so 
   there is no universal transformation and no magnitude trick to exploit. A prior-preserving version can only reach
   about +0.1 HM (about 13% of the gap). Recovering more requires producing off-shell, context-specific
   displacements, which the student would have to infer from the prefix alone.
+
+**Correction to EXP-002's last bullet.** "z* rescaled to the Gaussian norm" is one projected point, not the best
+solution under a Gaussian constraint. So +0.1 is a lower bound for prior-preserving coupling, not a cap.
+
+# EXP-003: learned context-conditioned noise generator in front of frozen CD5 (`train_noise.py`, `status3.py`)
+
+**Setup**
+- Model: z' = z + f_φ(·).
+  - f_φ is a 2-layer MLP (hidden 1024, SiLU) with a zero-initialized output, so step 0 is exactly CD5.
+  - The context h_c is Sigma's final hidden state at the position before the block, after a LayerNorm.
+- Training: only φ trains, on the on-policy training rows (8 rows × 16 blocks per step, fresh Gaussian z), with
+  AdamW, 200-step warmup, then constant lr, for 10k steps.
+- Eval: the EXP-001/002 held-out 512 blocks with z = z0 (unseen contexts, noise never trained on), same MC-AL
+  uniforms. Sensitivity is the mean per-slot TV between outputs for two independent noises on the same context.
+- **Baselines depend on the GPU type** (bf16 numerics): step-0 HM is 2.750 on H200 (A, B, C) and 2.732 on A100
+  (C lr 1e-3, D). Compare deltas within a row.
+- The two A100 runs were preempted once and restarted from scratch; the table uses the completed pass.
+
+| variant | f input | loss | GPU | HM step 0 → best (step) → 10k | Δ at best / at 10k | AR TV_w 0 → 10k | teacher TV_w | sensitivity | ‖z'‖ |
+|---|---|---|---|---|---|---|---|---|---|
+| A | z | AR-TV | H200 | 2.750 → 2.754 (1k) → 2.749 | +0.004 / −0.001 | 0.597 → 0.596 | 0.447 | 0.057 | 30 |
+| B | h_c | AR-TV | H200 | 2.750 → 2.813 (4k) → 2.794 | +0.063 / +0.044 | 0.597 → 0.582 | 0.497 | 0.078 | 75 |
+| C | z, h_c | AR-TV | H200 | 2.750 → 2.808 (5k) → 2.786 | +0.058 / +0.036 | 0.597 → 0.582 | 0.495 | 0.083 | 71 |
+| C, lr 1e-3 | z, h_c | AR-TV | A100 | 2.732 → 2.802 (9k) → 2.793 | +0.070 / +0.061 | 0.598 → 0.582 | 0.495 | 0.085 | 75 |
+| D | z, h_c | teacher CD | A100 | 2.732 → 2.750 (6k) → 2.739 | +0.018 / +0.007 | 0.598 → 0.597 | 0.445 → 0.445 | 0.051 | 25 |
+
+Reference, oracle per-block z* (EXP-002): +0.757 HM, AR TV_w 0.361.
+
+**Findings**
+- **The amortized generator recovers about 5–9% of the oracle gain** (+0.04–0.07 HM). That is below the 25%
+  milestone, and it plateaus by 2–5k steps.
+  - The training loss tracks the held-out loss (AR TV_w about 0.583 on both), so this is not overfitting. The
+    network finds nothing more from the prefix.
+- **Context is what helps; the input noise is unused.** A, the unconditional transform, does nothing, and B (h_c
+  only) equals C (z and h_c). What is learned is one context-dependent shift of z. Like the oracle, it pushes ‖z'‖
+  to about 70–75.
+  - Sensitivity rises from 0.049 to 0.08, so there's no collapse of randomness. If anything, the outputs depend
+    more on z.
+- **Teacher CD through the noise (D) learns essentially nothing.** Teacher TV stays at 0.445. Per-block
+  optimization in EXP-001 cut it to 0.216, but those z* do not generalize into a map from (z, h_c).
+- **Interpretation.** The oracle's gain comes from information about the specific continuation (EXP-002), and the
+  part of it predictable from the prefix through this channel is small.
+
+**Not yet done**
+- Real AL and end-to-end speedup. A +0.06 MC-AL HM change is below the real loop's resolution (about ±0.1 with
+  6 seeds), so I held off.
+- A diagnostic to separate information from optimization: give f_φ the gold continuation as an extra input (a
+  privileged, amortized oracle). If even that stays near +0.06, the gap is amortization or optimization difficulty
+  rather than missing information.
