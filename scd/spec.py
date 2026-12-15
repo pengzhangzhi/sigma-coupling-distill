@@ -81,14 +81,16 @@ def spec_sample(model, ids, draft, max_new=512, eos=2, gen=None, timing=False):
     cache = new_cache(model)
     h = _encode(model, ids, 0, torch.arange(P, device=dev)[None], key_valid, cache)
     next_p = model.ar_head(h[:, -1]).float().softmax(-1)  # p for the first slot
+    h_last = h[:, -1]  # verifier hidden at the last committed token (context for drafters with draft.wants_h)
     clean, rounds, acc, committed = ids.clone(), 0, 0, 0
     tm, slots = _Timer(timing), torch.arange(BLOCK, device=dev)
+    kw = (lambda: {"h": h_last}) if getattr(draft, "wants_h", False) else dict
     while committed < max_new:
         L = clean.shape[1]
         bpos = (L + slots)[None]
         z = torch.randn(1, BLOCK, ED, device=dev, dtype=torch.float64, generator=gen)
         tm.mark(0)
-        q = draft(z, cache, key_valid, bpos).float().softmax(-1)[0]  # [32,V]
+        q = draft(z, cache, key_valid, bpos, **kw()).float().softmax(-1)[0]  # [32,V]
         d = _sample(q, gen)
         tm.mark(1)
         hv = _encode(model, d[None], L, bpos, torch.cat([key_valid, _ones(BLOCK, dev)], 1), cache)
@@ -115,6 +117,7 @@ def spec_sample(model, ids, draft, max_new=512, eos=2, gen=None, timing=False):
             n = clean.shape[1] - 1
             hb = _encode(model, bonus[None], n, torch.tensor([[n]], device=dev), key_valid, cache)
             next_p = model.ar_head(hb[:, -1]).float().softmax(-1)
+            h_last = hb[:, -1]
         tm.mark(3)
         if eos is not None and (new == eos).any():
             break

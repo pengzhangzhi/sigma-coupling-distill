@@ -22,7 +22,7 @@ from scd.spec import ar_sample, make_draft_fn, spec_sample  # noqa: E402
 from scd.student import load_student  # noqa: E402
 
 p = argparse.ArgumentParser()
-p.add_argument("drafters", nargs="*", help="name=path/to/ckpt.pt")
+p.add_argument("drafters", nargs="*", help="name=path/to/ckpt.pt, or name=student.pt+policy_ckpt.pt (noise_policy)")
 p.add_argument("--name", required=True)
 p.add_argument("--seeds", type=int, default=3)
 p.add_argument("--n_prompts", type=int, default=100)
@@ -38,8 +38,17 @@ prompts = eval_prompts(tok, a.n_prompts)
 drafts = {} if a.no_ref else {"sigma_selfspec": make_draft_fn(model, dc)}
 for spec in a.drafters:
     name, path = spec.split("=", 1)
+    path, pol = (path.split("+", 1) + [""])[:2]
     st, ck = load_student(model, path)
     drafts[name] = make_draft_fn(model, dc, st)
+    if pol:  # learned noise policy z' = z + f(z, c) in front of the frozen student
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "noise_policy"))
+        from policy import make_policy, policy_draft_fn
+        pk = torch.load(pol, map_location="cuda", weights_only=False)
+        net = make_policy(pk["arch"], model.encoder.norm.weight.shape[0]).cuda().eval()
+        net.load_state_dict(pk["ema"])
+        drafts[name] = policy_draft_fn(model, dc, st, net)
+        print(f"{name}: + noise policy {pol} ({pk['arch']}, step {pk['step']})", flush=True)
     print(f"{name}: {path} step {ck['step']} layers {ck['layers']}", flush=True)
 gen = lambda s: torch.Generator(device="cuda").manual_seed(s)
 
