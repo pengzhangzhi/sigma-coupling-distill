@@ -25,6 +25,7 @@ p = argparse.ArgumentParser()
 p.add_argument("drafters", nargs="*", help="name=path/to/ckpt.pt, or name=student.pt+policy_ckpt.pt (noise_policy)")
 p.add_argument("--name", required=True)
 p.add_argument("--seeds", type=int, default=3)
+p.add_argument("--seed0", type=int, default=0, help="first seed (split seeds across jobs, then merge the jsonl files)")
 p.add_argument("--n_prompts", type=int, default=100)
 p.add_argument("--max_new", type=int, default=512)
 p.add_argument("--no_ref", action="store_true", help="skip AR and Sigma (learning-curve evals of drafters only)")
@@ -72,7 +73,7 @@ def timed(fn):
 
 
 t_start = time.time()
-for s in range(a.seeds):
+for s in range(a.seed0, a.seed0 + a.seeds):
     for i, pr in enumerate(prompts):
         if (i, s) in done:
             continue
